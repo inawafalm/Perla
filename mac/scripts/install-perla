@@ -1,0 +1,99 @@
+#!/bin/bash
+# Installs this fork as Perla (~/Applications/Perla.app), with the Perla agent
+# inside it. It never stops a running app, core or agent: quit and reopen
+# Perla to use the new build.
+#
+#   scripts/install-perla [--dest DIR]
+#
+# --dest DIR       install DIR/Perla.app instead (a test copy; macOS isn't told about it)
+# PERLA_PROJECT    the Xcode project the agent is built from (default: the ios folder next to this one)
+# PERLA_AGENT_BIN  use this already built perladev-agent instead of building one
+set -euo pipefail
+
+[[ $(uname -s) == Darwin ]] || { echo 'This installer requires macOS.' >&2; exit 1; }
+cd "$(dirname "$0")/.."
+
+dest="$HOME/Applications"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dest) dest="${2:?--dest needs a folder}"; shift 2 ;;
+    *) echo "usage: scripts/install-perla [--dest DIR]" >&2; exit 2 ;;
+  esac
+done
+default_dest=0
+[[ "$dest" == "$HOME/Applications" ]] && default_dest=1
+
+cargo build --release --locked
+if [[ -n "${PERLA_AGENT_BIN:-}" ]]; then
+  agent="$PERLA_AGENT_BIN"
+else
+  project="${PERLA_PROJECT:-$(cd "$(dirname "$0")/../.." && pwd)/ios}"
+  [[ -d "$project/PerlaDev.xcodeproj" ]] || { echo "No Perla project at $project (set PERLA_PROJECT)." >&2; exit 1; }
+  xcodebuild -project "$project/PerlaDev.xcodeproj" -scheme PerlaAgent -configuration Release -derivedDataPath "$project/build/release" build | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+  agent="$project/build/release/Build/Products/Release/perladev-agent"
+fi
+[[ -x "$agent" ]] || { echo "The Perla agent didn't build." >&2; exit 1; }
+
+app="$dest/Perla.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
+# Replace atomically so installing does not interrupt a running copy.
+cp target/release/herdr-app "$app/Contents/MacOS/Perla.new"
+mv -f "$app/Contents/MacOS/Perla.new" "$app/Contents/MacOS/Perla"
+cp "$agent" "$app/Contents/Helpers/perladev-agent.new"
+mv -f "$app/Contents/Helpers/perladev-agent.new" "$app/Contents/Helpers/perladev-agent"
+chmod +x "$app/Contents/MacOS/Perla" "$app/Contents/Helpers/perladev-agent"
+cp assets/icons/Perla.icns "$app/Contents/Resources/Perla.icns"
+# Perla is built on Herdr (Apache-2.0): its license and notices travel with the app.
+cp LICENSE "$app/Contents/Resources/Herdr-LICENSE.txt"
+cp THIRD-PARTY-NOTICES "$app/Contents/Resources/Herdr-THIRD-PARTY-NOTICES.txt"
+
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>Perla</string>
+    <key>CFBundleIdentifier</key><string>com.example.perla.mac</string>
+    <key>CFBundleName</key><string>Perla</string>
+    <key>CFBundleDisplayName</key><string>Perla</string>
+    <key>CFBundleIconFile</key><string>Perla</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>NSHumanReadableCopyright</key><string>Built on Herdr (herdr.dev), Apache License 2.0.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Terminal programs running in Perla can use the microphone, for example for voice input.</string>
+    <key>NSCameraUsageDescription</key><string>Terminal programs running in Perla can use the camera.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Perla shows notifications when an agent needs you, and terminal programs can use AppleScript to control other apps.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Your projects and files on the Desktop are shown in Perla and on your paired devices.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Your projects and files in Documents are shown in Perla and on your paired devices.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Files in Downloads are shown in Perla and on your paired devices.</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSEnvironment</key><dict/></dict></plist>
+PLIST
+# Finder does not inherit a login shell's PATH; hc must still be discoverable.
+/usr/libexec/PlistBuddy -c "Add :LSEnvironment:PATH string $HOME/.local/bin:/opt/homebrew/bin:$PATH" "$app/Contents/Info.plist"
+# A real identity keeps Screen Recording and Accessibility across reinstalls. Ad-hoc signing
+# ties them to this exact build, so macOS would ask again every time.
+identity="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)"
+if [[ -z "$identity" ]]; then
+  echo "No Developer ID certificate found: signing ad-hoc, so macOS will ask for permissions again after each install." >&2
+  identity="-"
+fi
+codesign --force --sign "$identity" --identifier com.example.perla.agent "$app/Contents/Helpers/perladev-agent"
+codesign --force --sign "$identity" "$app"
+# Only the real install is registered: a test copy with the same bundle id
+# must not become the app macOS opens.
+if (( default_dest )); then
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+fi
+echo "Installed $app. Quit and reopen Perla to use the new build."
+
+# The app used to be "Perla Dev.app". It is left alone: it may be running,
+# and removing it is the person's call.
+old="$HOME/Applications/Perla Dev.app"
+if [[ -d "$old" ]]; then
+  echo
+  echo "Note: the earlier $old is still installed. It was not removed."
+  echo "Quit it, open Perla.app instead, then move Perla Dev.app to the Trash when you're ready."
+  echo "If it started at login, Perla takes that over the first time it opens."
+fi

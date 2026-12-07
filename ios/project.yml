@@ -1,0 +1,165 @@
+name: PerlaDev
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "27.3"
+    macOS: "14.0"
+  createIntermediateGroups: true
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    revision: 309adcc28bdf0e01f6403d04616323b379fb5635
+  PerlaKit:
+    path: PerlaKit
+targets:
+  PerlaDev:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Skills.skillsbundle]
+      # What Siri reads to combine the app's commands. One file to Xcode, which compiles it into the
+      # app's App Intents metadata; listing its SKILL.md files one by one would copy them instead.
+      - path: App/Skills.skillsbundle
+        type: file
+        buildPhase: resources
+    dependencies:
+      - package: SwiftTerm
+      - package: PerlaKit
+        product: PerlaKit
+      - package: PerlaKit
+        product: PerlaScreenClient
+      - target: PerlaDevWidgets
+    entitlements:
+      path: App/PerlaDev.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.example.perla]
+        # Pushes from the Mac's agent. A debug build gets sandbox tokens; the agent picks the server by what the phone reports.
+        aps-environment: development
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Perla
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: com.example.perla.pair
+            CFBundleURLSchemes: [perladev]
+        # Plain ws:// to the Mac's Tailscale address; Tailscale (WireGuard) encrypts the link.
+        # Do not add NSAllowsLocalNetworking: when present, iOS ignores NSAllowsArbitraryLoads.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Perla connects to the agent running on your Mac.
+        NSPhotoLibraryUsageDescription: Pick photos to send to your Mac.
+        NSMicrophoneUsageDescription: Talk with your bots on a call, record voice notes for them, and dictate messages to the agents on your Mac.
+        NSSpeechRecognitionUsageDescription: Dictation turns what you say into text on this device, to send to an agent on your Mac.
+        # audio: a call with a bot goes on with the screen locked or another app in front.
+        UIBackgroundModes: [fetch, audio]
+        NSSupportsLiveActivities: true
+        BGTaskSchedulerPermittedIdentifiers: [com.example.perla.refresh]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.perla
+        DEVELOPMENT_TEAM: ""  # your Apple team ID
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  PerlaDevWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, App/Shared]
+    dependencies:
+      - package: PerlaKit
+        product: PerlaKit
+    entitlements:
+      path: Widgets/PerlaDevWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.example.perla]
+        # The agents widget takes pushes from the Mac (its pushHandler); WidgetKit only gives a
+        # token to an extension that has this itself, whatever the app has.
+        aps-environment: development
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Perla
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # The agents widget asks each Mac for its board itself, over the same plain ws:// to the
+        # Mac's Tailscale address as the app. An extension has its own transport rules: without
+        # this, iOS refuses the connection and the widget only ever shows what the app last saved.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.perla.widgets
+        DEVELOPMENT_TEAM: ""  # your Apple team ID
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_EXTENSION
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  PerlaAgent:
+    type: tool
+    platform: macOS
+    sources: [Agent]
+    dependencies:
+      - package: PerlaKit
+        product: PerlaKit
+      - package: PerlaKit
+        product: PerlaScreenHost
+    settings:
+      base:
+        PRODUCT_NAME: perladev-agent
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.perla.agent
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: NO
+
+  PerlaDevUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.perla.uitests
+        DEVELOPMENT_TEAM: ""  # your Apple team ID
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PerlaDev
+    dependencies:
+      - target: PerlaDev
+
+schemes:
+  PerlaDev:
+    build:
+      targets:
+        PerlaDev: all
+    test:
+      targets:
+        - PerlaDevUITests
+  PerlaAgent:
+    build:
+      targets:
+        PerlaAgent: all

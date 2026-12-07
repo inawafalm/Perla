@@ -1,0 +1,3 @@
+[submodule "mac/vendor/ghostty"]
+	path = mac/vendor/ghostty
+	url = https://github.com/ghostty-org/ghostty

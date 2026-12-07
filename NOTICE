@@ -1,0 +1,12 @@
+Perla
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Mac app in mac/ is a modified fork of the Herdr desktop app
+(https://github.com/herdrdev/herdr-app), Copyright the Herdr authors,
+licensed under the Apache License, Version 2.0. Perla's changes include the
+menu bar item, the phone agent, session resume and bots, and the Perla
+branding. "Herdr" is a name of its authors; Perla is not affiliated with
+or endorsed by them.
+
+Third-party code bundled with the Mac app is listed in mac/THIRD-PARTY-NOTICES
+and mac/licenses/.
