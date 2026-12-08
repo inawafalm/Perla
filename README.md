@@ -1,6 +1,9 @@
-# Perla
+<p align="center">
+  <img src="docs/logo.png" alt="Perla logo: a pearl in a shell" width="128">
+</p>
 
-### Your Mac in your pocket.
+<h1 align="center">Perla</h1>
+<h3 align="center">Your Mac in your pocket.</h3>
 
 Perla is a full terminal for your Mac, and for your coding agents, that goes everywhere with you. Run Claude Code,
 Codex and any shell in real terminals on your Mac. Then pick them up on your iPhone or iPad: type, answer, steer,
@@ -53,6 +56,13 @@ Your whole Mac, from your iPhone or iPad.
 
 Agents you talk to like a person, with a memory and a journal, by text, voice note or a call.
 
+- **They call you.** When something needs you, a bot can ring your iPhone: it shows who's calling and why,
+  with Accept and Decline. Pick up and it tells you; miss it and what it wanted to say waits in the chat.
+- **You call them.** Tap the phone in a bot's chat for a real spoken conversation. It runs on a realtime
+  voice model (OpenAI or xAI), and anything the voice can't answer it asks the bot's brain on your Mac.
+- **Voices of their own.** Each bot can speak in its own voice (ElevenLabs, OpenAI or xAI) and send voice notes.
+- **Safe by choice.** Give a bot full access, read-only, or a short list of commands it may run, some only after you tap Approve.
+
 A super bot looks after its projects for you. It studies each one and writes down what it knows, starts every
 wake-up from how things stand, looks ahead each week, and remembers what you decided. It runs on Claude Code
 or Codex in a terminal on your Mac, so you can open it and watch it work.
@@ -70,9 +80,41 @@ or Codex in a terminal on your Mac, so you can open it and watch it work.
 | [`mac/`](mac) | The Mac app (Rust + GPUI): terminals, agents, menu bar, and the agent your phone connects to |
 | [`ios/`](ios) | The iPhone and iPad app, widgets, and the shared `PerlaKit` package (SwiftUI) |
 
-1. **Mac:** follow [`mac/README.md`](mac/README.md). `scripts/install-perla` builds the app and installs it to `~/Applications`.
-2. **iPhone and iPad:** make the app yours with `ios/Scripts/set-identity.sh com.yourname.perla <your team id>`, then open `ios/PerlaDev.xcodeproj` in Xcode 27.3 or later and run the `PerlaDev` scheme on your device. Signing it needs an Apple Developer Program membership, because the app uses push notifications and an app group.
-3. **Pair:** turn on Tailscale on both devices, open Perla's settings on the Mac, and scan the pairing code with your phone.
+### What you need
+
+- **A Mac** with Apple silicon, and **Xcode 27.3** or later.
+- **Rust 1.95** ([rustup](https://rustup.rs)) and **Zig 0.16** ([ziglang.org](https://ziglang.org/download/)) to build the Mac app.
+- **An iPhone or iPad** on iOS 27.3 or later.
+- **An Apple Developer Program membership** to sign the iPhone app (it uses push notifications and an app group).
+- **[Tailscale](https://tailscale.com)** on the Mac and the phone, signed in to the same account (the free plan is fine).
+- **Your coding agents** on the Mac: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), or any other, installed and signed in.
+- *Optional:* an **OpenAI or xAI API key** for calls with bots, and an ElevenLabs, OpenAI or xAI key for their voices.
+
+### Steps
+
+1. **Get the code**, with the terminal library it uses:
+   ```sh
+   git clone --recursive https://github.com/inawafalm/Perla.git
+   cd Perla
+   ```
+2. **Make the app yours** (your bundle id and Apple team; do this first, the Mac side is built with it):
+   ```sh
+   ios/Scripts/set-identity.sh com.yourname.perla YOURTEAMID
+   ```
+3. **Install the Mac app.** This builds Perla and its phone agent, and puts `Perla.app` in `~/Applications`:
+   ```sh
+   cd mac && scripts/install-perla
+   ```
+   Open Perla. It offers to install Herdr's terminal engine if it isn't there. For remote access, allow
+   **Screen Recording** and **Accessibility** when Perla asks (or in its Settings).
+4. **Install the phone app.** Open `ios/PerlaDev.xcodeproj`, choose the **PerlaDev** scheme and your iPhone or iPad, and press Run.
+5. **Pair.** On the Mac, open Perla's **Settings ▸ Phone** and turn on **Allow phones to connect**: it shows a QR code and a 6-digit code. Scan the QR
+   code with the iPhone's camera, or type the Mac's name and the code in Perla on the phone.
+6. **Start working.** Open a project on the phone and start Claude Code or Codex in it, or open a terminal.
+7. *Optional:* **notifications.** Make an APNs key (`.p8`) at developer.apple.com and give it to the Mac:
+   `~/Applications/Perla.app/Contents/Helpers/perladev-agent apns-key AuthKey_KEYID.p8 KEYID YOURTEAMID`.
+8. *Optional:* **calls and voices.** On the phone, open **Settings ▸ Voices** and add your OpenAI or xAI key, then
+   make a bot and give it a voice.
 
 ## Built on Herdr
 
