@@ -10,3 +10,6 @@ xcuserdata/
 *.p12
 *.mobileprovision
 .env
+
+# Your bundle id and team, kept by ./install.sh
+.perla/

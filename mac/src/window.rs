@@ -452,6 +452,9 @@ pub struct AppWindow {
     update_dismissed: Option<String>,
     update_success: bool,
     update_status: String,
+    /// New commits in the repository this Perla was built from (`source_update`), and the one closed.
+    source_waiting: Option<crate::source_update::Waiting>,
+    source_dismissed: Option<String>,
     focus: FocusHandle,
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
@@ -544,6 +547,8 @@ impl AppWindow {
             update_dismissed: None,
             update_success: false,
             update_status: String::new(),
+            source_waiting: None,
+            source_dismissed: None,
             focus: cx.focus_handle(),
             _tasks: Vec::new(),
             _focus_lost: None,
@@ -3904,6 +3909,11 @@ impl AppWindow {
             self.update_ready = ready;
             cx.notify();
         }
+        let waiting = crate::source_update::waiting();
+        if waiting != self.source_waiting {
+            self.source_waiting = waiting;
+            cx.notify();
+        }
         // The settings screen shows versions and progress: redraw mods when they move.
         let status = crate::update::status().to_string();
         if status != self.update_status {
@@ -4376,10 +4386,9 @@ impl AppWindow {
         let mut out = Vec::new();
         let mut toast_y = 16.0;
         // Drawn last, so it stays clickable over an open dialog.
-        let pill = self.render_update_pill(cx);
-        if pill.is_some() {
-            toast_y += UPDATE_PILL_HEIGHT + 8.0;
-        }
+        let mut pill: Vec<AnyElement> = self.render_update_pill(cx).into_iter().collect();
+        pill.extend(self.render_source_pill(16.0 + pill.len() as f32 * (UPDATE_PILL_HEIGHT + 8.0), cx));
+        toast_y += pill.len() as f32 * (UPDATE_PILL_HEIGHT + 8.0);
         // Windows under dialogs, popups and toasts; each kind in the order opened
         // (a window pressed last is last: on top).
         let order = self.overlays.iter().filter(|o| o.kind == OverlayKind::Window).chain(self.overlays.iter().filter(|o| o.kind != OverlayKind::Window));
@@ -4463,6 +4472,92 @@ impl AppWindow {
 const UPDATE_PILL_HEIGHT: f32 = 34.0;
 
 impl AppWindow {
+    /// "Perla update for the Mac app · 3 changes · Update": new commits in the repository this
+    /// Perla was built from. A copy with changes of its own is updated by the person's agent.
+    fn render_source_pill(&self, bottom: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let w = self.source_waiting.clone()?;
+        if self.source_dismissed.as_deref() == Some(w.upstream.as_str()) {
+            return None;
+        }
+        let (how, button) = match (w.mine, w.agent.as_deref()) {
+            (true, Some("codex")) => ("codex", "Update with Codex"),
+            (true, Some(_)) => ("claude", "Update with Claude"),
+            // No agent to merge with: the script says what to do.
+            (true, None) => ("install", "How to update"),
+            (false, _) => ("install", "Update"),
+        };
+        let label = format!("Perla update for {} · {} change{}", w.parts(), w.behind, if w.behind == 1 { "" } else { "s" });
+        let upstream = w.upstream.clone();
+        let pill = div()
+            .absolute()
+            .right(settings::z(16.0))
+            .bottom(settings::z(bottom))
+            .h(settings::z(UPDATE_PILL_HEIGHT))
+            .pl(settings::z(14.0))
+            .pr(settings::z(6.0))
+            .flex()
+            .items_center()
+            .gap(settings::z(10.0))
+            .bg(c("popover"))
+            .border_1()
+            .border_color(c("border"))
+            .rounded_full()
+            .shadow_lg()
+            .occlude()
+            .text_size(settings::z(13.0))
+            .child(div().text_color(c("foreground")).child(label))
+            .when(w.mine, |pill| pill.child(div().text_color(c("dim")).child("you've changed Perla")))
+            .child(
+                div()
+                    .id("source-update")
+                    .h(settings::z(24.0))
+                    .px(settings::z(10.0))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(c("accent"))
+                    .text_color(c("accent_foreground"))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(|s| s.opacity(0.9))
+                    .child(button)
+                    .on_click(cx.listener(move |this, _, window, cx| this.update_perla(how, window, cx))),
+            )
+            .child(
+                div()
+                    .id("source-update-dismiss")
+                    .size(settings::z(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_color(c("dim"))
+                    .hover(|s| s.bg(c("raised")).text_color(c("foreground")))
+                    .child("×")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.source_dismissed = Some(upstream.clone());
+                        cx.notify();
+                    })),
+            );
+        Some(pill.into_any_element())
+    }
+
+    /// Opens a tab in Perla's own repository that updates it: `./install.sh update`, or the
+    /// person's agent merging the update into their changes. The pill steps aside until the next look.
+    fn update_perla(&mut self, how: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(w), Some(source)) = (self.source_waiting.clone(), crate::source_update::source()) else { return };
+        self.source_dismissed = Some(w.upstream.clone());
+        let name = match how {
+            "claude" => "Update Perla · Claude",
+            "codex" => "Update Perla · Codex",
+            _ => "Update Perla",
+        };
+        let argv = crate::source_update::tab_argv(&w, how);
+        self.run("tab.new", json!({ "name": name, "folder": source, "argv": argv }), window, cx);
+        crate::source_update::check_now();
+    }
+
     /// "Herdr 0.2.0 is ready · Restart": the frame's, so no layout or mod can hide it.
     /// What's waiting, in words: the pill shows it until clicked or dismissed.
     fn update_label() -> Option<String> {

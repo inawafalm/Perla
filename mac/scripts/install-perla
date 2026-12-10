@@ -23,6 +23,14 @@ done
 default_dest=0
 [[ "$dest" == "$HOME/Applications" ]] && default_dest=1
 
+# Built from Perla's own repository (the one with ./install.sh): the app remembers the clone and
+# the commit, to show when that repository has an update (src/source_update.rs).
+repo="$(git -C .. rev-parse --show-toplevel 2>/dev/null || true)"
+if [[ -n "$repo" && -x "$repo/install.sh" && -d "$repo/ios" ]]; then
+  export PERLA_SOURCE="$repo" PERLA_BUILT="$(git -C "$repo" rev-parse HEAD)"
+else
+  unset PERLA_SOURCE PERLA_BUILT
+fi
 cargo build --release --locked
 if [[ -n "${PERLA_AGENT_BIN:-}" ]]; then
   agent="$PERLA_AGENT_BIN"

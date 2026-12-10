@@ -34,6 +34,7 @@ mod resume;
 mod settings;
 mod setup;
 mod sound;
+mod source_update;
 mod spawn;
 mod sprites;
 mod telemetry;
@@ -158,6 +159,7 @@ fn main() {
         update::after_update();
     }
     update::start();
+    source_update::start();
     perla::start_agent();
     perla::carry_login_item();
     telemetry::start(settings::telemetry_setting(&person));

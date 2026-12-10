@@ -90,31 +90,46 @@ or Codex in a terminal on your Mac, so you can open it and watch it work.
 - **Your coding agents** on the Mac: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), or any other, installed and signed in.
 - *Optional:* an **OpenAI or xAI API key** for calls with bots, and an ElevenLabs, OpenAI or xAI key for their voices.
 
-### Steps
+### Install
 
-1. **Get the code**, with the terminal library it uses:
-   ```sh
-   git clone --recursive https://github.com/inawafalm/Perla.git
-   cd Perla
-   ```
-2. **Make the app yours** (your bundle id and Apple team; do this first, the Mac side is built with it):
-   ```sh
-   ios/Scripts/set-identity.sh com.yourname.perla YOURTEAMID
-   ```
-3. **Install the Mac app.** This builds Perla and its phone agent, and puts `Perla.app` in `~/Applications`:
-   ```sh
-   cd mac && scripts/install-perla
-   ```
-   Open Perla. It offers to install Herdr's terminal engine if it isn't there. For remote access, allow
-   **Screen Recording** and **Accessibility** when Perla asks (or in its Settings).
-4. **Install the phone app.** Open `ios/PerlaDev.xcodeproj`, choose the **PerlaDev** scheme and your iPhone or iPad, and press Run.
-5. **Pair.** On the Mac, open Perla's **Settings ▸ Phone** and turn on **Allow phones to connect**: it shows a QR code and a 6-digit code. Scan the QR
-   code with the iPhone's camera, or type the Mac's name and the code in Perla on the phone.
-6. **Start working.** Open a project on the phone and start Claude Code or Codex in it, or open a terminal.
-7. *Optional:* **notifications.** Make an APNs key (`.p8`) at developer.apple.com and give it to the Mac:
-   `~/Applications/Perla.app/Contents/Helpers/perladev-agent apns-key AuthKey_KEYID.p8 KEYID YOURTEAMID`.
-8. *Optional:* **calls and voices.** On the phone, open **Settings ▸ Voices** and add your OpenAI or xAI key, then
-   make a bot and give it a voice.
+Connect your iPhone or iPad to the Mac with a cable, then:
+
+```sh
+git clone --recursive https://github.com/inawafalm/Perla.git
+cd Perla
+./install.sh
+```
+
+The installer walks you through it in the terminal:
+
+1. **Checks** what Perla needs, and says how to get anything missing.
+2. **Makes the app yours**: it asks once for your Apple team (it finds it in your keychain) and a bundle id.
+3. **Installs the Mac app** in `~/Applications`, with the agent your phone talks to.
+4. **Installs the phone app** on your connected iPhone or iPad (pick one with the arrow keys).
+
+Then **pair**:
+
+1. Open Perla on the Mac. For remote access, allow **Screen Recording** and **Accessibility** when it asks.
+2. In Perla's **Settings ▸ Phone**, turn on **Allow phones to connect**. It shows a QR code and a 6-digit code.
+3. Scan the QR code with the iPhone's camera, or type the Mac's name and the code in Perla on the phone.
+4. Open a project on the phone and start Claude Code or Codex in it, or open a terminal.
+
+`./install.sh mac` and `./install.sh phone` do one side only; `./install.sh check` only checks.
+
+*Optional:*
+
+- **Notifications.** Make an APNs key (`.p8`) at developer.apple.com and give it to the Mac:
+  `~/Applications/Perla.app/Contents/Helpers/perladev-agent apns-key AuthKey_KEYID.p8 KEYID YOURTEAMID`.
+- **Calls and voices.** On the phone, open **Settings ▸ Voices** and add your OpenAI or xAI key, then make a bot and give it a voice.
+
+### Staying up to date
+
+Perla looks for new commits in this repository. When there's an update, Perla on the Mac says what it's for
+(the Mac app, the iPhone and iPad app, or both) and offers **Update**. That opens a terminal tab that pulls the
+update and reinstalls only what changed.
+
+**Changed Perla yourself?** Then the button is **Update with Claude** (or Codex). Your own agent merges the update
+into your changes, keeps them, and reinstalls. From a terminal: `./install.sh update`.
 
 ## Built on Herdr
 
