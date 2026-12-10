@@ -115,6 +115,8 @@ public enum Request: Codable, Sendable {
     case claudeStart(project: String)
     case claudeSessions
     case sessionHistory(provider: SessionProvider, pid: Int32, hint: UUID?, cursor: SessionCursor?, older: Bool)
+    /// The newest conversations agents had in a folder, to pick one up again. Agent 0.9.4.
+    case sessionList(folder: String, limit: Int)
     case claudeWatch(session: String)
     case claudeUnwatch(session: String)
     case claudeSend(session: String, text: String)
@@ -286,6 +288,7 @@ public enum Response: Codable, Sendable {
     case claudeSession(ClaudeSession)
     case claudeSessions([ClaudeSession])
     case sessionHistory(SessionPage?)
+    case pastSessions([PastSession])
     case claudeTranscript([ChatItem])
     case gitStatus(GitStatus)
     case gitLog([GitCommit])

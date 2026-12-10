@@ -86,20 +86,29 @@ final class HerdrModeTests: XCTestCase {
         app.launchArguments = ["-perla.didChooseAppLayout", "YES", "-perla.modernSessions", "YES", "-pairURL", pairURL]
         app.launch()
         allowNotificationsIfAsked()
-        // It opens on Projects: what needs you on top, then the projects.
-        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Needs you"].waitForExistence(timeout: 15))
-        let history = app.buttons["Chat history"]
-        XCTAssertTrue(history.exists)
-        history.tap()
-        XCTAssertTrue(app.navigationBars["Chat history"].waitForExistence(timeout: 5))
-        app.buttons["Close"].tap()
-        app.buttons["Agents"].tap()
+        // It opens on a new chat, as Grok does; everything else is in the sidebar behind ≡.
+        let menu = app.buttons["grok-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.textFields["grok-composer-field"].exists)
+        menu.tap()
+        // Home, Agents and More under the message box, as ChatGPT has them.
+        XCTAssertTrue(app.buttons["grok-tab-more"].exists)
+        // What needs you on top, then the places, then the projects and chats.
+        XCTAssertTrue(app.buttons["needs-you"].waitForExistence(timeout: 15))
+        app.buttons["grok-place-Agents"].tap()
         XCTAssertTrue(app.navigationBars["Agents"].waitForExistence(timeout: 5))
-        app.buttons["Macs"].tap()
-        XCTAssertTrue(app.navigationBars["Macs"].waitForExistence(timeout: 5))
-        app.buttons["Projects"].tap()
-        let workspace = app.buttons.containing(.staticText, identifier: "answers").firstMatch
+        menu.tap()
+        // Macs is a card in More now, as ChatGPT keeps everything but chats there.
+        app.buttons["grok-place-More"].tap()
+        XCTAssertTrue(app.buttons["grok-more-macs"].waitForExistence(timeout: 5))
+        app.buttons["grok-more-macs"].tap()
+        // The Macs list, or the Mac's own page when one is already open, as the Macs tab did.
+        let macPage = app.buttons["show-screen"]
+        XCTAssertTrue(app.navigationBars["Macs"].waitForExistence(timeout: 5) || macPage.exists)
+        if macPage.exists, !menu.exists { app.buttons["BackButton"].firstMatch.tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let workspace = app.buttons["modern-project-answers"]
         XCTAssertTrue(workspace.waitForExistence(timeout: 15))
         workspace.tap()
         XCTAssertTrue(app.navigationBars["answers"].waitForExistence(timeout: 8))

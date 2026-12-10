@@ -29,16 +29,27 @@ final class ChatScrollTests: XCTestCase {
         return app
     }
 
+    /// Modern is laid out as Grok: the projects and chats are in the sidebar behind ≡.
+    private func openSidebar(_ app: XCUIApplication) {
+        let menu = app.buttons["grok-menu"]
+        // Perla opens where it was left, which may be a chat pushed in Agents; Back leads to ≡.
+        let back = app.buttons["BackButton"].firstMatch
+        for _ in 0..<3 where !menu.waitForExistence(timeout: 10) && back.exists { back.tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), "A first screen should show ≡ for the sidebar")
+        menu.tap()
+    }
+
     private func openSession(_ app: XCUIApplication) {
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Claude")).firstMatch
+        // The session's row, not the agent chip in the project's message box.
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ AND NOT (label BEGINSWITH %@)", "Claude", "Agent,")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "The workspace should list the Claude session")
         row.tap()
     }
 
     func testSessionOpensAtItsEndReadsBackAndReturns() throws {
         let app = launch()
-        app.buttons["Projects"].firstMatch.tap()
-        let workspace = app.buttons.containing(.staticText, identifier: "chatlab").firstMatch
+        openSidebar(app)
+        let workspace = app.buttons["modern-project-chatlab"]
         XCTAssertTrue(workspace.waitForExistence(timeout: 30))
         workspace.tap()
         openSession(app)
@@ -91,9 +102,11 @@ final class ChatScrollTests: XCTestCase {
 
     func testBotChatOpensAtItsEndAndReadsBack() throws {
         let app = launch()
-        app.buttons["Agents"].firstMatch.tap()
+        openSidebar(app)
+        // An agent's chat is under Agents, not among the sidebar's chats.
+        app.buttons["grok-place-Agents"].tap()
         let row = app.buttons["modern-agent-row-luna"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "The agents list should have the seeded bot")
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "Agents should list the seeded bot")
         row.tap()
         let newest = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Reply 260")).firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: 8), "The bot's chat should open at its latest message")

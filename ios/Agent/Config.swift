@@ -5,7 +5,7 @@ import PerlaKit
 /// 0.2.0 has bots; 0.3.0 gives them voices; 0.3.1 a model for a bot's brain and a list of each provider's speech models.
 /// 0.4.0 has live calls and speaks through realtime voice models.
 /// 0.5.0 lets a bot send voice messages, be set to answer with them, and ring you.
-let agentVersion = "0.9.3"
+let agentVersion = "0.9.4"
 
 /// The linker's UUID, read from this process's own image, so a running agent
 /// keeps reporting what it was built as after its file is replaced on disk.

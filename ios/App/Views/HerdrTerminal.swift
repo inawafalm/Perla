@@ -69,6 +69,8 @@ private struct HerdrTerminalScreenContent: View {
     @State private var inspectingTerminal = false
     private var chat: Bool { modern && !inspectingTerminal }
     @State private var shown: String?
+    /// This screen, as opposed to the same terminal's screen built again in the other look.
+    @State private var screenID = UUID()
     @State private var showsPanes = false
     @State private var showsCompose = false
     @State private var swipe: CGFloat = 0
@@ -131,6 +133,8 @@ private struct HerdrTerminalScreenContent: View {
         .safeAreaBar(edge: .bottom) {
             if let surface { bottomBar(surface) }
         }
+        // The terminal itself takes the whole screen; its chat sits beside the sidebar.
+        .modifier(GrokFullScreen(active: !chat))
         // With a hardware keyboard, typing goes to the terminal at once, as on the Mac.
         .task(id: HardwareKeyboard.shared.isConnected ? surface.map(ObjectIdentifier.init) : nil) {
             // Once the terminal is on screen.
@@ -232,8 +236,9 @@ private struct HerdrTerminalScreenContent: View {
         .onChange(of: modern) { inspectingTerminal = false }
         .onChange(of: address) { putAway = nil; inspectingTerminal = false }
         // The tabs and pane swipes change the terminal without leaving this screen.
-        .onChange(of: address, initial: true) { nav.looking = here }
-        .onDisappear { if nav.looking == here { nav.looking = nil } }
+        .onChange(of: address, initial: true) { nav.look(at: here, by: screenID) }
+        // Switching looks builds this screen again; the old one going away mustn't clear the new one's.
+        .onDisappear { nav.stopLooking(by: screenID) }
         // A new size redraws the question, wrapped for it.
         .onChange(of: store.terminals[address].map { [$0.cols, $0.rows] }) { answers.look(at: here) }
         .onChange(of: fontSize) { flashSize() }

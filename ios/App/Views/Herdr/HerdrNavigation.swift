@@ -34,6 +34,8 @@ final class HerdrNavigator {
 
     func setChatLibrary(_ enabled: Bool) {
         guard chatLibrary != enabled else { return }
+        // The other look builds its screens again from the path: the one you're on, not the first opened.
+        settleLooking()
         chatLibrary = enabled
         if enabled, section == .bots {
             homePath = botsPath
@@ -69,7 +71,11 @@ final class HerdrNavigator {
     private(set) var modernTab = LibraryTab.projects
     private var savedTabPaths: [LibraryTab: [HerdrPlace]] = [:]
 
+    /// Narrow Modern: the sidebar is over the screen, as Grok's slides in from the left.
+    var sidebarOpen = false
+
     func selectModernTab(_ next: LibraryTab, atRoot: Bool = false) {
+        sidebarOpen = false
         guard next != modernTab || atRoot else { return }
         var current = isWide ? (selection.map { [$0] + detailPath } ?? []) : homePath
         if case .terminal? = current.last, let looking {
@@ -103,6 +109,18 @@ final class HerdrNavigator {
     /// The terminal a terminal screen is showing now. Its tab strip and pane swipes change it
     /// without pushing anything.
     var looking: HerdrPlace?
+    @ObservationIgnored private var lookingScreen: UUID?
+
+    func look(at place: HerdrPlace, by screen: UUID) {
+        looking = place
+        lookingScreen = screen
+    }
+
+    func stopLooking(by screen: UUID) {
+        guard lookingScreen == screen else { return }
+        looking = nil
+        lookingScreen = nil
+    }
     var isWide = false
     var columns = NavigationSplitViewVisibility.all
     var showsSettings = false
@@ -115,6 +133,7 @@ final class HerdrNavigator {
     /// The screen in front, so a banner never announces what you're already looking at.
     var onScreen: HerdrPlace? {
         if showsMac { return .mac }
+        if sidebarOpen { return nil }
         if isWide { return looking ?? detailPath.last ?? selection }
         if section == .bots { return botsPath.last }
         return looking ?? homePath.last
@@ -124,6 +143,20 @@ final class HerdrNavigator {
     var showsMac: Bool {
         if chatLibrary { return modernTab == .macs }
         return isWide ? selection == .mac : section == .mac
+    }
+
+    /// A terminal's tabs and pane swipes change what it shows without touching the path. This writes
+    /// the one showing into the path, where the screen came in, so a screen made again opens on it.
+    func settleLooking() {
+        guard let looking, case .terminal = looking else { return }
+        if isWide {
+            if case .terminal? = detailPath.last { detailPath[detailPath.count - 1] = looking }
+            else if detailPath.isEmpty, case .terminal? = selection { selection = looking }
+        } else if section == .bots {
+            if case .terminal? = botsPath.last { botsPath[botsPath.count - 1] = looking }
+        } else if case .terminal? = homePath.last {
+            homePath[homePath.count - 1] = looking
+        }
     }
 
     /// Opens a place over what's showing, as tapping a row does.
@@ -152,12 +185,10 @@ final class HerdrNavigator {
     /// Opens a place from anywhere, such as a banner.
     func open(_ place: HerdrPlace) {
         if chatLibrary {
+            sidebarOpen = false
             if place == .mac { return selectModernTab(.macs) }
-            // A session or a project lives under Projects, whichever tab it was opened from; an
-            // agent's chat opens where you are, unless that's the Macs tab, which has no chats.
-            if case .bot = place {
-                if modernTab == .macs { selectModernTab(.agents, atRoot: true) }
-            } else if modernTab != .projects { selectModernTab(.projects, atRoot: true) }
+            // As in Grok, every chat and project opens in the main area, in place of what was there.
+            if modernTab != .projects { selectModernTab(.projects, atRoot: true) }
         }
         if isWide { return selection = place }
         if place == .mac { return section = .mac }
@@ -308,6 +339,7 @@ struct HerdrDestination: View {
     var body: some View {
         if let mac = fleet.mac(place.macID) {
             content(mac).environment(mac).toolbarVisibility(modern ? .automatic : .hidden, for: .tabBar)
+                .modifier(GrokFirstScreen(place: place))
         } else {
             ContentUnavailableView("This Mac Isn't Paired", systemImage: "laptopcomputer.slash")
         }

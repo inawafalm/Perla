@@ -65,6 +65,7 @@ struct SessionNewChatMenu: View {
 
 struct ModernSession: View {
     @Environment(AppModel.self) private var mac
+    @Environment(HerdrNavigator.self) private var nav
     @Environment(HerdrAnswers.self) private var answers
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -85,6 +86,8 @@ struct ModernSession: View {
     /// Whether the agent was working when the reader left the end; its row waits there with the rest.
     @State private var heldWorking: Bool?
     @State private var activityDetail: SessionTimeline.Row?
+    /// Finished turns whose steps you opened.
+    @State private var openTurns: Set<String> = []
     @FocusState private var focused: Bool
 
     private var place: HerdrPlace { .terminal(macID: mac.macID, address: terminal.address) }
@@ -131,18 +134,15 @@ struct ModernSession: View {
                 Text(problem).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).chatRow()
             }
             if working {
+                // What it's doing now, under the rest: the step going on, else its own words for it.
                 Group {
-                    if let tool = timeline.latestTool {
-                        Button { activityDetail = tool } label: {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(tool.activityLabel).lineLimit(2)
-                                Image(systemName: "chevron.forward").font(.caption2)
-                            }.font(.subheadline).frame(minHeight: 44).contentShape(.rect)
-                        }.buttonStyle(.plain).accessibilityHint("Shows the tool input and available output")
+                    if let tool = timeline.latestTool, tool.result == nil {
+                        AgentWorkingLine(provider: terminal.provider, label: SessionStep(tool).sentence,
+                                         since: tool.item.timestamp ?? terminal.statusSince) { activityDetail = tool }
+                            .accessibilityHint("Shows what it's running")
                     } else {
-                        HStack { ProgressView().controlSize(.small); Text(verbatim: terminal.task.flatMap { $0.isEmpty ? nil : $0 } ?? "Working…").foregroundStyle(.secondary) }
-                            .font(.footnote)
+                        AgentWorkingLine(provider: terminal.provider, label: terminal.task.flatMap { $0.isEmpty ? nil : $0 } ?? "Thinking",
+                                         since: terminal.statusSince)
                     }
                 }
                 .padding(.horizontal, 16).chatRow()
@@ -153,16 +153,9 @@ struct ModernSession: View {
                         .padding(.horizontal, 16).chatRow()
                 }
             } else {
-                ForEach(timeline.groups.reversed()) { group in
-                    let item = timeline.rows[group.range.lowerBound].item
-                    Group {
-                        if group.isActivity {
-                            SessionActivity(rows: timeline.rows[group.range])
-                        } else {
-                            messageView(item.text, mine: item.kind == .user, note: item.kind == .system)
-                        }
-                    }
-                    .padding(.horizontal, 16).chatRow()
+                ForEach(turnRows(timeline).reversed()) { row in
+                    turnRow(row, timeline: timeline)
+                        .padding(.horizontal, 16).chatRow()
                 }
             }
         }
@@ -197,7 +190,7 @@ struct ModernSession: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if botID != nil || terminal.provider != nil || terminal.status == .blocked {
-                controls.background(ModernSurface.canvas)
+                controls
             }
         }
         .task(id: "\(store.generation)-\(store.isConnected)-\(scene == .active)-\(mac.state == .connected)-\(canReadHistory)") {
@@ -273,7 +266,72 @@ struct ModernSession: View {
         }
     }
 
-    @ViewBuilder private func messageView(_ text: String, mine: Bool, note: Bool) -> some View {
+    // MARK: Turns
+
+    /// A line of the conversation: your message, the "Worked for" line, a step or words of the
+    /// agent's, or its answer.
+    private struct TurnRow: Identifiable {
+        enum Kind { case user, header, part, answer }
+        let id: String
+        let kind: Kind
+        let turn: SessionTurn
+        /// Part of the turn the agent is working on now.
+        let live: Bool
+        var group: SessionTimeline.Group?
+    }
+
+    /// The turns as rows, oldest first. A finished turn shows its answer under "Worked for …", its
+    /// steps folded behind that line; the turn going on shows everything as it comes.
+    private func turnRows(_ timeline: SessionTimeline) -> [TurnRow] {
+        let turns = SessionTurn.turns(timeline)
+        var rows: [TurnRow] = []
+        for (i, turn) in turns.enumerated() {
+            let live = working && i == turns.count - 1
+            if let user = turn.user { rows.append(TurnRow(id: "u" + user.id, kind: .user, turn: turn, live: live, group: user)) }
+            let answer = live ? nil : turn.answer
+            // Nothing to fold when it only talked, or when there's no answer to stand for the rest.
+            let folds = turn.hasWork && answer != nil
+            if turn.hasWork { rows.append(TurnRow(id: "h" + turn.id, kind: .header, turn: turn, live: live)) }
+            if !folds || openTurns.contains(turn.id) {
+                for group in turn.groups where group.id != answer?.id {
+                    rows.append(TurnRow(id: "p" + group.id, kind: .part, turn: turn, live: live, group: group))
+                }
+            }
+            if let answer { rows.append(TurnRow(id: "a" + answer.id, kind: .answer, turn: turn, live: live, group: answer)) }
+        }
+        return rows
+    }
+
+    @ViewBuilder private func turnRow(_ row: TurnRow, timeline: SessionTimeline) -> some View {
+        let live = row.live
+        switch row.kind {
+        case .user:
+            if let group = row.group { messageView(timeline.rows[group.range.lowerBound].item.text, mine: true, note: false) }
+        case .header:
+            SessionTurnHeader(live: live, since: row.turn.start ?? terminal.statusSince, duration: row.turn.duration,
+                              steps: row.turn.toolCount,
+                              open: Binding(get: { openTurns.contains(row.turn.id) },
+                                            set: { if $0 { openTurns.insert(row.turn.id) } else { openTurns.remove(row.turn.id) } }))
+        case .part:
+            if let group = row.group {
+                let item = timeline.rows[group.range.lowerBound].item
+                if group.isActivity {
+                    SessionStepGroup(rows: timeline.rows[group.range], live: live) { activityDetail = $0 }
+                } else {
+                    messageView(item.text, mine: item.kind == .user, note: item.kind == .system, answer: false)
+                }
+            }
+        case .answer:
+            if let group = row.group {
+                VStack(alignment: .leading, spacing: 8) {
+                    messageView(timeline.rows[group.range.lowerBound].item.text, mine: false, note: false, answer: true)
+                    if !row.turn.edited.isEmpty { SessionFilesChanged(files: row.turn.edited) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func messageView(_ text: String, mine: Bool, note: Bool, answer: Bool = true) -> some View {
         if mine {
             Text(verbatim: text).textSelection(.enabled)
                 .padding(.horizontal, 14).padding(.vertical, 10)
@@ -282,7 +340,11 @@ struct ModernSession: View {
         } else if note {
             Text(verbatim: text).font(.footnote).foregroundStyle(.secondary)
         } else {
-            SessionMarkdown(source: text)
+            VStack(alignment: .leading, spacing: 4) {
+                SessionMarkdown(source: text)
+                // Copy and share are for answers, not the words it says between steps.
+                if answer { GrokReplyActions(text: text) }
+            }
         }
     }
 
@@ -341,24 +403,25 @@ struct ModernSession: View {
         .frame(maxWidth: 740).padding(.horizontal, 12).padding(.bottom, 5)
     }
 
+    /// Grok's message box: the words on top; under them what to add, where it runs, and talk, stop or send.
     private var messageComposer: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        GrokComposer(text: draft, placeholder: botID != nil || terminal.provider != nil ? "Ask Anything" : "Command",
+                     focus: $focused, onSubmit: send) {
             if botID == nil, terminal.status != .blocked {
                 ChatAttachmentsMenu(store: store, address: terminal.address, pending: $pendingAttachments, problem: $actionProblem)
-                .disabled(!store.isConnected || !terminal.isLive)
+                    .frame(width: 36, height: 36).background(GrokStyle.chip, in: .circle)
+                    .disabled(!store.isConnected || !terminal.isLive)
             }
-            TextField(botID != nil || terminal.provider != nil ? "Follow up" : "Command", text: draft, axis: .vertical)
-                .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 7)).focused($focused).padding(.vertical, 11)
-                .returnSends(draft, send)
-                .padding(.leading, botID != nil || terminal.status == .blocked ? 12 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // The project it runs in, a tap away: where Grok has its mode.
+            if let space = store.layout.place(of: terminal.address)?.space {
+                Button { nav.push(.space(macID: mac.macID, spaceID: space.id)) } label: {
+                    GrokChip(title: space.displayName, image: Image(systemName: "folder"))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Project, " + space.displayName)
+            }
+        } trailing: {
             ComposerDismissButton(focus: $focused)
-            if terminal.status == .working {
-                Button {
-                    Task { do { try await store.interrupt(terminal.address) } catch { actionProblem = error.localizedDescription } }
-                } label: { composerAction("Stop", symbol: "stop.fill", enabled: store.isConnected) }
-                .disabled(!store.isConnected)
-            }
             if botID == nil, dictation.isActive || (terminal.status != .working && terminal.status != .blocked && draft.wrappedValue.isEmpty && attachments.isEmpty) {
                 Button {
                     Task {
@@ -367,18 +430,22 @@ struct ModernSession: View {
                     }
                 } label: {
                     Label(dictation.isActive ? "Stop dictation" : "Dictate", systemImage: dictation.isActive ? "stop.circle" : "mic")
-                        .frame(width: 44, height: 44).contentShape(.rect)
+                        .labelStyle(.iconOnly).font(.system(size: 17))
+                        .foregroundStyle(dictation.isActive ? .red : .primary)
+                        .frame(width: 36, height: 36).contentShape(.rect)
                 }
+                .buttonStyle(.plain)
                 .disabled(!store.isConnected || !terminal.isLive)
             } else if terminal.status != .working || !draft.wrappedValue.isEmpty {
-                Button(action: send) { composerAction("Send", symbol: "arrow.up", enabled: canSend) }
-                    .disabled(!canSend)
+                GrokSendButton(enabled: canSend, action: send)
+            }
+            if terminal.status == .working {
+                GrokStopButton(enabled: store.isConnected) {
+                    Task { do { try await store.interrupt(terminal.address) } catch { actionProblem = error.localizedDescription } }
+                }
             }
         }
-        .labelStyle(.iconOnly).buttonStyle(.plain)
-        .padding(.horizontal, 4).padding(.vertical, 3)
-        .background(.regularMaterial, in: .rect(cornerRadius: 26))
-        .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Color(.separator).opacity(0.5)).allowsHitTesting(false) }
+        .padding(.horizontal, -10)
     }
 
     private var draftKey: String { HerdrDrafts.key(store, terminal.address) }
@@ -387,15 +454,6 @@ struct ModernSession: View {
     private var canSend: Bool {
         !sending && store.isConnected && terminal.isLive && (terminal.status != .blocked || waitingForWords)
             && pendingAttachments == 0 && HerdrDrafts.shared[draftKey].ready
-    }
-
-    private func composerAction(_ title: LocalizedStringKey, symbol: String, enabled: Bool) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(enabled ? Color(.systemBackground) : Color(.secondaryLabel))
-            .frame(width: 32, height: 32)
-            .background(enabled ? Color.primary : Color(.tertiarySystemFill), in: .circle)
-            .frame(width: 44, height: 44).contentShape(.rect)
     }
 
     private func approvalReview(_ prompt: HerdrPrompt) -> some View {
@@ -464,18 +522,37 @@ struct ModernSession: View {
         let sentIDs = Set(current.attachments.map(\.id))
         sending = true
         actionProblem = nil
+        // The box empties at once, as in Messages. Dictation would fill it again, so it stops.
+        if dictation.isActive { dictation.cancel() }
+        HerdrDrafts.shared[key].text = ""
+        HerdrDrafts.shared[key].attachments.removeAll { sentIDs.contains($0.id) }
         Task {
             defer { sending = false }
             do {
                 if let id = botID { _ = try await mac.bots.send(id, text: text) }
                 else { try await store.compose(text, to: terminal.address, force: terminal.status == .blocked && waitingForWords) }
                 waitingForWords = false
-                if HerdrDrafts.shared[key].text == current.text { HerdrDrafts.shared[key].text = "" }
-                HerdrDrafts.shared[key].attachments.removeAll { sentIDs.contains($0.id) }
+                // The keyboard can finish an autocorrection just after Send ("manythings" → "many
+                // things") and put the sent words back; those go, anything new stays.
+                if Self.sameWords(HerdrDrafts.shared[key].text, current.text) { HerdrDrafts.shared[key].text = "" }
                 chat.setReading(false)
                 withAnimation(.snappy) { position.scrollToLatest() }
-            } catch { actionProblem = error.localizedDescription }
+            } catch {
+                // Not sent: the words come back, unless something new was written meanwhile.
+                let draft = HerdrDrafts.shared[key]
+                if draft.text.isEmpty || Self.sameWords(draft.text, current.text) { HerdrDrafts.shared[key].text = current.text }
+                let lost = current.attachments.filter { item in !draft.attachments.contains { $0.id == item.id } }
+                HerdrDrafts.shared[key].attachments.insert(contentsOf: lost, at: 0)
+                actionProblem = error.localizedDescription
+            }
         }
+    }
+
+    /// The same words once spaces, punctuation and case are set aside.
+    private static func sameWords(_ a: String, _ b: String) -> Bool {
+        let letters: (String) -> String = { String($0.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains).map(Character.init)) }
+        let x = letters(a)
+        return !x.isEmpty && x == letters(b)
     }
 
     private func page(_ cursor: SessionCursor?, older: Bool) async throws -> SessionPage? {
@@ -495,131 +572,6 @@ struct ModernSession: View {
                 chat.problem = error.localizedDescription
             }
             try? await Task.sleep(for: .seconds(store.terminals[terminal.address]?.status == .working ? 1 : 2))
-        }
-    }
-}
-
-private extension SessionTimeline.Row {
-    var activityLabel: String {
-        let name = item.toolName ?? "Tool"
-        if result?.isError == true { return "Failed · " + name }
-        if result != nil { return "Last tool · " + name }
-        switch name.lowercased() {
-        case "read", "read_file":
-            let file = (item.text as NSString).lastPathComponent
-            return file.isEmpty ? "Reading a file" : "Reading " + file
-        case "bash", "shell", "exec_command":
-            let command = item.text.prefix(120).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-            return command.isEmpty ? "Running a command" : "Running " + command
-        case "grep", "glob", "search": return "Searching"
-        default: return "Using " + name
-        }
-    }
-}
-
-private struct SessionActivity: View {
-    let rows: ArraySlice<SessionTimeline.Row>
-    @State private var expanded = false
-
-    var body: some View {
-        if rows.count == 1, let row = rows.first {
-            SessionToolRow(row: row)
-        } else {
-            let failed = rows.contains { $0.item.isError || $0.result?.isError == true }
-            let shell = rows.allSatisfy { ["bash", "shell", "exec_command"].contains($0.item.toolName?.lowercased() ?? "") }
-            VStack(alignment: .leading, spacing: 0) {
-                Button {
-                    expanded.toggle()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: failed ? "exclamationmark.triangle" : shell ? "terminal" : "wrench.and.screwdriver")
-                        Text(shell ? "\(rows.count) shell commands" : "\(rows.count) tool calls")
-                        if failed { Text("Error").fontWeight(.semibold) }
-                        Image(systemName: expanded ? "chevron.down" : "chevron.forward").font(.caption2)
-                    }
-                    .font(.subheadline).foregroundStyle(.primary.opacity(0.72))
-                    .frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if expanded {
-                    ForEach(rows) { row in SessionToolRow(row: row) }
-                        .padding(.leading, 16)
-                }
-            }
-        }
-    }
-}
-
-private struct SessionToolRow: View {
-    let row: SessionTimeline.Row
-    @State private var expanded = false
-
-    private var name: String { row.item.toolName ?? "Tool output" }
-    private var title: String {
-        if name.hasPrefix("mcp__") {
-            let components = name.components(separatedBy: "__")
-            if components.count >= 3 {
-                return components[1] + " · " + components.dropFirst(2).joined(separator: " ").replacingOccurrences(of: "_", with: " ")
-            }
-        }
-        return name
-    }
-
-    private var failed: Bool { row.result?.isError == true || row.item.isError }
-    private var symbol: String {
-        if failed { return "exclamationmark.triangle" }
-        switch name.lowercased() {
-        case "read", "read_file": return "doc.text"
-        case "edit", "write", "apply_patch": return "pencil"
-        case "grep", "glob", "search": return "magnifyingglass"
-        case "ls", "list_files": return "folder"
-        default: return "terminal"
-        }
-    }
-
-    private var preview: String? {
-        guard row.item.kind == .toolUse else { return nil }
-        if name.lowercased() == "skill", row.item.text.hasPrefix("{"),
-           let input = try? JSONSerialization.jsonObject(with: Data(row.item.text.utf8)) as? [String: Any],
-           let skill = input["skill"] as? String { return skill }
-        let text = row.item.text.prefix(180).split(whereSeparator: \.isNewline).first.map(String.init)
-        guard let text, text != name, !text.hasPrefix("{") else { return nil }
-        switch name.lowercased() {
-        case "read", "read_file", "edit", "write": return (text as NSString).lastPathComponent
-        default: return text
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol)
-                    Text(title).lineLimit(2).fontWeight(.medium).foregroundStyle(.primary)
-                    if failed { Text("Error").font(.caption.weight(.semibold)) }
-                    if let preview { Text(verbatim: preview).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle) }
-                    Image(systemName: expanded ? "chevron.down" : "chevron.forward").imageScale(.small)
-                }
-                .font(.subheadline).foregroundStyle(.primary.opacity(0.72))
-                .frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if expanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    if title != name { Text(verbatim: name).foregroundStyle(.secondary) }
-                    Text(verbatim: row.item.text)
-                    if let result = row.result {
-                        Divider()
-                        Text(verbatim: result.text.isEmpty ? "No output" : result.text)
-                    }
-                }
-                .font(.callout.monospaced()).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 12))
-            }
         }
     }
 }

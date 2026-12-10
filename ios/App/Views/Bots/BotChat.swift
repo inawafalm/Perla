@@ -110,16 +110,14 @@ struct BotChatScreen: View {
     /// What the bot is doing now, under the last line.
     @ViewBuilder private func stateRow(_ bot: Bot, state: BotState) -> some View {
         if state == .working {
-            if modern, let address = bot.terminal, let task = mac.herdr.store?.terminals[address]?.task, !task.isEmpty {
-                Button {
-                    nav.push(.terminal(macID: mac.macID, address: address))
-                } label: {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text(verbatim: task).lineLimit(2)
-                        Image(systemName: "chevron.forward").font(.caption2)
-                    }.font(.subheadline).frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading)
-                }.buttonStyle(.plain).id("typing")
+            if modern {
+                // Its brain's mark turning, with what it's doing when its terminal says.
+                let terminal = bot.terminal.flatMap { mac.herdr.store?.terminals[$0] }
+                let task = terminal?.task.flatMap { $0.isEmpty ? nil : $0 }
+                AgentWorkingLine(provider: terminal?.provider ?? SessionProvider(command: bot.brain), label: task ?? "Thinking",
+                                 since: terminal?.statusSince,
+                                 action: task == nil ? nil : { if let address = bot.terminal { nav.push(.terminal(macID: mac.macID, address: address)) } })
+                    .id("typing")
             } else { TypingBubble().id("typing") }
         } else if state == .needsYou, let terminal = bot.terminal {
             // It stopped on a question only its terminal can take.
@@ -202,7 +200,7 @@ struct BotChatScreen: View {
         .onChange(of: recorder.phase) { toEnd() }
         .onChange(of: isTyping) { _, typing in if typing { toEnd() } }
         .safeAreaBar(edge: .bottom) {
-            compose(bot).background(modern ? ModernSurface.canvas : Color.clear)
+            compose(bot)
         }
         .toolbarBackgroundVisibility(modern ? .visible : .automatic, for: .navigationBar, .tabBar)
         .navigationBarTitleDisplayMode(.inline)
@@ -242,7 +240,7 @@ struct BotChatScreen: View {
                 .accessibilityHint("Shows its page")
                 .accessibilityIdentifier("bot-title")
             }
-            if mac.bots.hasCalls {
+            if mac.bots.hasCalls, !modern {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Speech to speech: the same bot, on the phone.
                     Button("Call", systemImage: "phone") {
@@ -308,7 +306,38 @@ struct BotChatScreen: View {
 
     /// The bar at the bottom: the field with the waveform in it, the recording while one is being
     /// made, or the recording to listen to before it's sent.
-    private func compose(_ bot: Bot) -> some View {
+    @ViewBuilder private func compose(_ bot: Bot) -> some View {
+        if modern, recorder.phase == .idle { grokCompose(bot) } else { messagesCompose(bot) }
+    }
+
+    /// Grok's message box: the words on top; under them the projects it works in, then a voice note,
+    /// a call, or send.
+    private func grokCompose(_ bot: Bot) -> some View {
+        let draft = draft(for: bot)
+        let empty = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return GrokComposer(text: draft, placeholder: "Ask " + bot.name, focus: $isTyping, onSubmit: { sendText(draft) }) {
+            if let project = bot.projectNames.first {
+                GrokChip(title: bot.projectNames.count > 1 ? "\(project) +\(bot.projectNames.count - 1)" : project,
+                         image: Image(systemName: "folder"))
+                    .accessibilityLabel("Works in " + bot.projectNames.formatted(.list(type: .and)))
+            }
+        } trailing: {
+            if empty {
+                recordControl
+                if mac.bots.hasCalls {
+                    GrokSpeakButton {
+                        isTyping = false
+                        Task { await BotCall.shared.start(bot, on: mac) }
+                    }
+                }
+            } else {
+                GrokSendButton(enabled: true) { sendText(draft) }.accessibilityIdentifier("bot-send")
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    private func messagesCompose(_ bot: Bot) -> some View {
         let phase = recorder.phase
         let draft = draft(for: bot)
         let empty = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -400,7 +429,7 @@ struct BotChatScreen: View {
         let tap = {
             if recorder.phase == .recording { stopRecording() } else if recorder.phase == .idle { record() }
         }
-        return Image(systemName: stops ? "stop.circle.fill" : "waveform")
+        return Image(systemName: stops ? "stop.circle.fill" : modern ? "mic" : "waveform")
             .font(stops ? .title : .body.weight(.medium))
             .foregroundStyle(recording ? .red : .secondary)
             .frame(width: 36, height: 38)
@@ -645,6 +674,7 @@ private struct BotLineView: View {
                             .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text } }
                     }
                     question(message)
+                    if !message.text.isEmpty { GrokReplyActions(text: message.text) { speak(message) }.padding(.top, -6) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)

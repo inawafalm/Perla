@@ -11,6 +11,11 @@
 //! The label says which shell the session ran under and when it was noted, so
 //! quitting Claude yourself (same shell, still there) forgets the session,
 //! and only a shell that replaced the old one resumes it.
+//!
+//! A shutdown looks like quitting at first: macOS stops every program at once,
+//! Claude ends straight away and an interactive shell (which ignores SIGTERM)
+//! outlives it by seconds. So a session is forgotten only once its shell has
+//! gone a while without Claude; a shutdown ends everything long before that.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -21,6 +26,8 @@ pub const LABEL: &str = "perla.resume";
 /// How long after typing a resume the shell may still be what's in front.
 const STARTING: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(3);
+/// How long a shell must go on without Claude before its session is forgotten.
+const QUIT: Duration = Duration::from_secs(120);
 
 /// What a terminal's label remembers.
 #[derive(Debug, Clone, PartialEq)]
@@ -165,6 +172,8 @@ pub struct Resumer {
     typed: HashMap<String, Instant>,
     /// Labels written and not yet seen back from the core.
     written: HashMap<String, (Option<String>, Instant)>,
+    /// Terminals whose shell is back in front of a noted session, and since when.
+    quit: HashMap<String, Instant>,
     boot: Option<Option<u64>>,
 }
 
@@ -186,6 +195,19 @@ impl Resumer {
         let typed = &self.typed;
         let now = Now { at: seconds_now(), boot, resume, session_of: &session_of, starting: &|terminal| typed.contains_key(terminal) };
         let mut steps = plan(records, &now);
+        // Forgotten only after a while: a shutdown takes Claude first and the shell moments later.
+        let quitting: Vec<&String> = steps.iter().filter_map(|step| match step {
+            Step::Label { terminal, value: None } => Some(terminal),
+            _ => None,
+        }).collect();
+        self.quit.retain(|terminal, _| quitting.contains(&terminal));
+        for terminal in quitting {
+            self.quit.entry(terminal.clone()).or_insert_with(Instant::now);
+        }
+        steps.retain(|step| match step {
+            Step::Label { terminal, value: None } => self.quit.get(terminal).is_some_and(|since| since.elapsed() >= QUIT),
+            _ => true,
+        });
         // A label on its way to the core isn't written twice.
         steps.retain(|step| match step {
             Step::Label { terminal, value } => self.written.get(terminal).is_none_or(|(written, _)| written != value),
@@ -328,5 +350,20 @@ mod tests {
         // The core hasn't said the label changed yet, and the shell is still in front.
         assert_eq!(resumer.look(std::iter::once(&back), true), []);
         assert_eq!(resumer.tend(std::iter::once(&back), true), [], "and not again within the same few seconds");
+    }
+
+    #[test]
+    fn a_shutdown_ending_claude_before_its_shell_keeps_the_session() {
+        let mut resumer = Resumer { boot: Some(Some(1000)), ..Resumer::default() };
+        // Claude is gone and the same shell is in front: at first that's a shutdown under way, not a quit.
+        let after = shell(50, Some(&Noted { session: S.into(), pid: 50, at: seconds_now() }.label()));
+        assert_eq!(resumer.look(std::iter::once(&after), true), []);
+        // Claude coming back in time starts the wait over.
+        resumer.look(std::iter::empty(), true);
+        assert!(resumer.quit.is_empty());
+        // Still without Claude once the wait is over: the person quit it.
+        resumer.look(std::iter::once(&after), true);
+        resumer.quit.insert("t1".into(), Instant::now() - QUIT);
+        assert_eq!(resumer.look(std::iter::once(&after), true), [Step::Label { terminal: "t1".into(), value: None }]);
     }
 }

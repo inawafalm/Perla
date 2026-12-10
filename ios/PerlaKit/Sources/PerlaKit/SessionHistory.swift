@@ -21,6 +21,27 @@ public enum SessionProvider: String, Codable, Sendable {
     }
 }
 
+/// A conversation an agent had in a folder, to resume.
+public struct PastSession: Codable, Sendable, Hashable, Identifiable {
+    /// The agent's own session id, as `claude --resume` and `codex resume` take it.
+    public var id: String
+    public var provider: SessionProvider
+    /// Its summary, else the first thing you asked.
+    public var title: String
+    /// When it was last written to.
+    public var date: Date
+    /// The agent still running it, so it opens instead of starting again.
+    public var pid: Int32?
+
+    public init(id: String, provider: SessionProvider, title: String, date: Date, pid: Int32? = nil) {
+        self.id = id
+        self.provider = provider
+        self.title = title
+        self.date = date
+        self.pid = pid
+    }
+}
+
 public struct SessionCursor: Codable, Equatable, Sendable {
     public var file: String
     public var offset: UInt64

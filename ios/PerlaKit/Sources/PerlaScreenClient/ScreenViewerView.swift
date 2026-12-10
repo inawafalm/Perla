@@ -1,5 +1,7 @@
 #if os(iOS)
+import GameController
 import SwiftUI
+import UIKit
 
 /// Full-screen remote-desktop viewer for a paired Mac. Pushed route with all
 /// chrome hidden — same immersive pattern as TerminalWorkspaceView: floating
@@ -24,7 +26,13 @@ struct ScreenViewerView: View {
     @State private var chromeVisible = true
     @State private var hudVisible = false
     @State private var keyboardVisible = false
-    @State private var keyBarVisible = true
+    /// A keyboard is attached (an iPad's Magic Keyboard, a Bluetooth one): it has these keys itself.
+    @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
+    /// The key row anyway, with a keyboard attached. Off unless you turn it on in the menu.
+    @AppStorage("perla.screen.keyRowWithKeyboard") private var keyRowWithKeyboard = false
+    private var keyBarVisible: Bool { !hardwareKeyboard || keyRowWithKeyboard }
+    /// How far the top corner's window controls reach in (iPad windows): the back button starts after them.
+    @State private var cornerInset: CGFloat = 0
     @State private var fillScreen = UserDefaults.standard.bool(forKey: "perla.screen.fillmode")
     /// Adapted, fill the screen until you pinch; see `screenFill`.
     @State private var adaptedFill = true
@@ -117,6 +125,10 @@ struct ScreenViewerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardHeight = 0
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in hardwareKeyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
+            hardwareKeyboard = GCKeyboard.coalesced != nil
         }
         .onAppear {
             knownDisplays = displays
@@ -242,6 +254,7 @@ struct ScreenViewerView: View {
                 chromeToggle
             }
         }
+        .background(CornerInsetReader { cornerInset = $0 })
     }
 
     // MARK: - Overlays
@@ -360,6 +373,7 @@ struct ScreenViewerView: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
+            .padding(.leading, cornerInset)
             .padding(.top, 8)
             Spacer()
         }
@@ -420,6 +434,7 @@ struct ScreenViewerView: View {
                 Color.clear.frame(width: 34, height: 1)
             }
             .padding(.horizontal, 16)
+            .padding(.leading, cornerInset)
             .padding(.top, 8)
             Spacer()
         }
@@ -451,6 +466,7 @@ struct ScreenViewerView: View {
                 Color.clear.frame(width: 34, height: 1)
             }
             .padding(.horizontal, 16)
+            .padding(.leading, cornerInset)
             .padding(.top, 8)
             Spacer()
             if controller.state == .streaming, !keyboardVisible, !deckActive {
@@ -606,6 +622,11 @@ struct ScreenViewerView: View {
             Toggle(isOn: Binding(get: { hudVisible }, set: { on in withAnimation(.easeInOut(duration: 0.2)) { hudVisible = on } })) {
                 Label("Connection Stats", systemImage: "gauge.with.needle")
             }
+            if hardwareKeyboard {
+                Toggle(isOn: $keyRowWithKeyboard) { Label("Shortcut Keys", systemImage: "command") }
+            }
+            Divider()
+            Button("Stop Streaming", systemImage: "stop.fill", role: .destructive) { onLeave() }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.body.weight(.semibold))
@@ -738,6 +759,48 @@ struct ScreenViewerView: View {
                 .background(.ultraThinMaterial, in: Circle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// How far a top-leading corner control (an iPad window's close and resize buttons) reaches into this
+/// view, beyond its safe area. A button drawn there would be under them: a click lands on the window.
+private struct CornerInsetReader: UIViewRepresentable {
+    let changed: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        view.changed = changed
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) { view.changed = changed }
+
+    final class Probe: UIView {
+        var changed: ((CGFloat) -> Void)?
+        private var last: CGFloat = -1
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            setNeedsLayout()
+        }
+
+        private func report() {
+            guard #available(iOS 26, *) else { return }
+            let corner = edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+            let leading = effectiveUserInterfaceLayoutDirection == .rightToLeft
+                ? corner.right - safeAreaInsets.right : corner.left - safeAreaInsets.left
+            let inset = max(0, leading.rounded())
+            guard inset != last else { return }
+            last = inset
+            let changed = changed
+            DispatchQueue.main.async { changed?(inset) }
+        }
     }
 }
 

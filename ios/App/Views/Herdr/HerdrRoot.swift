@@ -29,7 +29,7 @@ struct HerdrRoot: View {
             if width == 0 {
                 HerdrColor.canvas.ignoresSafeArea()
             } else if modern {
-                ModernLibraryRoot()
+                ModernLibraryRoot(wide: isWide)
             } else if nav.isWide {
                 HerdrSplitView()
             } else {
@@ -54,8 +54,9 @@ struct HerdrRoot: View {
         .onChange(of: nav.resume) { _, route in
             if modern, didRestore, let data = try? JSONEncoder().encode(route) { savedRoute = data }
         }
-        .onChange(of: isWide, initial: true) { _, wide in
+        .onChange(of: modern ? false : isWide, initial: true) { _, wide in
             guard width > 0 else { return }
+            // Modern's stack is one on any width: wide, the sidebar sits beside it instead of over it.
             nav.setWide(wide, urgent: fleet.herdrInbox.first?.id)
         }
         // Opening on a wide screen shows the most urgent agent, once there is one. Never moves you.

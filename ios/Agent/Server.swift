@@ -545,6 +545,8 @@ final class Agent {
         switch request {
         case .sessionHistory(let provider, let pid, let hint, let cursor, let older):
             return .sessionHistory(try SessionHistory.page(provider: provider, pid: pid, hint: hint, cursor: cursor, older: older))
+        case .sessionList(let folder, let limit):
+            return .pastSessions(SessionList.recent(folder: folder, limit: max(1, min(limit, 60))))
         case .status: return .status(SystemInfo.status())
         case .permissions: return .permissions(Permissions.current())
         case .permissionSettings(let id):

@@ -5,6 +5,8 @@ import SwiftUI
 /// pointer and keyboard control. Launcher first, then the viewer.
 struct ScreenContent: View {
     @Environment(AppModel.self) private var model
+    /// Closes this screen in whichever stack opened it: Modern's own, or the Mac's.
+    @Environment(\.dismiss) private var dismiss
     /// Opened from the window list: stream straight into this window.
     var window: UInt32?
     @State private var isStreaming = false
@@ -18,10 +20,11 @@ struct ScreenContent: View {
                                  port: pairing.port + 1, token: pairing.token, window: window,
                                  loadWindows: { try await model.windowChoices() }, modernChrome: modern,
                                  onEnableControl: { Task { _ = try? await model.connection.request(.permissionSettings(id: "accessibility")) } }) {
-                    if (window != nil || modern), !model.path.isEmpty { model.path.removeLast() } else { isStreaming = false }
+                    if window != nil || modern { dismiss() } else { isStreaming = false }
                 }
                 // The whole screen is the Mac's.
                 .toolbarVisibility(modern ? .hidden : .automatic, for: .tabBar)
+                .modifier(GrokFullScreen(active: true))
             } else {
                 launcher
             }

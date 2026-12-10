@@ -170,6 +170,9 @@ final class ScreenRenderUIView: UIView, UIKeyInput {
         backgroundColor = .black
         clipsToBounds = true
         isMultipleTouchEnabled = true
+        // No shortcut strip under the stream when a keyboard is attached: every key goes to the Mac.
+        inputAssistantItem.leadingBarButtonGroups = []
+        inputAssistantItem.trailingBarButtonGroups = []
 
         // anchorPoint .zero keeps translate∘scale affine-simple: with it,
         // position == frame.origin == .zero and the transform matches
@@ -767,6 +770,13 @@ final class ScreenRenderUIView: UIView, UIKeyInput {
     // UIKeyInput — the soft keyboard path (and hardware character keys,
     // which arrive here IME-correct instead of via pressesBegan).
     var hasText: Bool { true }
+    // The Mac does its own correcting: no suggestions, capitals or smart quotes here.
+    var autocorrectionType: UITextAutocorrectionType = .no
+    var spellCheckingType: UITextSpellCheckingType = .no
+    var autocapitalizationType: UITextAutocapitalizationType = .none
+    var smartQuotesType: UITextSmartQuotesType = .no
+    var smartDashesType: UITextSmartDashesType = .no
+    var inlinePredictionType: UITextInlinePredictionType = .no
 
     func insertText(_ text: String) {
         guard inputEnabled else { return }
